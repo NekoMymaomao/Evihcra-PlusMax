@@ -1,0 +1,8 @@
+# 构建产物与大文件（绝不入库）
+plusmax
+build/
+*.zip
+*.bin
+*.so
+*.o
+*.log
