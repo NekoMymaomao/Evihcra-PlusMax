@@ -1,0 +1,2 @@
+#pragma once
+#define PLUSMAX_VERSION "@PROJECT_VERSION@"

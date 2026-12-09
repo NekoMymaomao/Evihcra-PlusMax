@@ -1,0 +1,19 @@
+Evihcra Plus/Max — 不压缩包双档精简衍生版
+Copyright 2026 NekoMaoMao
+
+本项目是 github.com/Henglie/Evihcra 的下游衍生作品，仅保留 DEFLATE
+标准 ZIP 膨胀核心与 Plus(~500%) / Max(~10000%) 两个档位，去掉了上游的
+图形界面、加密、7z/XZ/BZip2/Brotli 多格式与多语言资源。
+
+上游项目：
+  Evihcra / 不压缩包
+  Copyright 2026 Henglie / EternalBlaze
+  https://github.com/Henglie/Evihcra
+  核心算法思路（低效但合规的 DEFLATE 膨胀）完全来自该项目。
+
+许可：
+  本项目代码沿用 Apache-2.0，见 LICENSE。
+  zlib 由 Jean-loup Gailly 与 Mark Adler 编写，以 zlib 许可证发布。
+  https://zlib.net/
+
+Android JNI 桥使用包名 com.evihcra.plusmax，不含任何私人标识。

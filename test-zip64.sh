@@ -4,8 +4,11 @@
 set -eu
 cd "$(dirname "$0")"
 
-BIN=./plusmax
-[ -x "$BIN" ] || g++ -O2 -std=c++17 -o "$BIN" plusmax.cpp -lz
+mkdir -p build/generated/plusmax
+printf '#pragma once\n#define PLUSMAX_VERSION "0.1.0-test"\n' > build/generated/plusmax/version.hpp
+BIN=build/plusmax
+[ -x "$BIN" ] || g++ -O2 -std=c++17 -Wall -Wextra -Iinclude -Ibuild/generated \
+    -o "$BIN" src/core/archive.cpp src/cli/main.cpp src/cli/entry.cpp -lz
 
 TMP=build/z64
 mkdir -p "$TMP"

@@ -1,65 +1,87 @@
-# Evihcra Plus/Max — 单文件 DEFLATE 膨胀参考实现
+<p align="center"><b>简体中文</b> · <a href="README_EN.md">English</a></p>
 
-> 一个精简、自包含的参考实现：**Plus ≈ 500%**、**Max ≈ 10000%**。
-> 思路来自 [Henglie/Evihcra](https://github.com/Henglie/Evihcra)，本仓库是其下游致敬作品，与主仓库无关联。
+<h1 align="center">不压缩包 · Evihcra Plus/Max</h1>
 
-## 它做什么
+<p align="center"><b>把文件压得更大，还能正常解压。</b><br/>本仓库是 <a href="https://github.com/Henglie/Evihcra">Henglie/Evihcra</a> 的<b>下游精简衍生版</b>，只保留两个档位：Plus ≈ 500%、Max ≈ 10000%。不塞无效数据，使用标准 ZIP，纯本地运行，提供命令行与 Android JNI。</p>
 
-把一个文件“反向压缩”成体积更大的**标准 ZIP**：
+> 本仓库与主仓库无关联，未使用主仓库的白名单打包流程。核心思路完全来自 Evihcra，特此致谢。
 
-- 原文件逐字节还原，任何解压软件（unzip / 7z / WinRAR / Python / Java）都能直接打开；
-- 多余的体积来自**极其低效但完全符合 RFC1951 的 DEFLATE 编码**，不填充任何无效字节；
-- 倍率大致满足但不精确（叠加 ±5% 抖动）。
+## 📥 获取
 
-## 原理
+- 源码：本仓库（`git clone` 后按下方构建）。
+- 核心为单文件逻辑、C++17 + zlib，无其它第三方运行依赖。
 
-1. 每个 Huffman 块使用“最宽动态表头”：256 个字面量码长 15-bit、块结束符 15-bit，286 个字面量/长度码长 + 30 个距离码长 + 19 个 code-length code 全按最宽码长写出；
-2. 每个源字节用一个 15-bit 字面量码编码；
-3. 由目标体积反解块数 `k = round((target_bits - D×15) / overhead)`；
-4. 目标体积叠加 ±5% 抖动，故倍率只是大致达到。
+## ✨ 它能做什么
 
-“拍碎—散落—靠索引拼回”在这个实现里对应 DEFLATE 编码本身：拆成 Huffman 符号、块头带 Huffman 表、标准 inflate 解码还原。
+- 把文件生成 **比原始数据更大** 的**标准 ZIP**，让普通解压软件（winrar、7z、360 解压、WinZip、好压等）正常还原原文件，**逐字节一致**。
+- 两个档位：
+  - **Plus ≈ 500%**：适合快速验证、演示；
+  - **Max ≈ 10000%**：极限膨胀。
+- 倍率带 **±5% 抖动**，因此是**大致达到而非精确值**。
+- 膨胀来自**极其低效但完全符合 RFC 1951 的 DEFLATE 编码**：每块使用允许的最宽动态 Huffman 表头、每个源字节用 15-bit 字面量码编码；不填充任何无效字节。
+- 流式写盘，内存占用恒定：45 MiB 源 → 4.4 GiB 包时峰值内存约 5.7 MB。
+- 自动 ZIP64：产物超过 4 GiB 时写入 ZIP64 EOCD 与定位器。
+- 中文文件名正确写入 UTF-8 标志位（general purpose flag bit 11）。
 
-## 特性与合规性
+## 📐 比例定义
 
-| 项 | 说明 |
-|---|---|
-| 标准 ZIP | method=8 (DEFLATE)，普通解压软件直接还原，无需特定工具 |
-| UTF-8 文件名 | general purpose flag 置 bit 11，中文文件名不乱码 |
-| ZIP64 | 超过 4 GiB 自动写 ZIP64 本地头 / 中央目录 extra / EOCD + 定位器 |
-| 流式写盘 | 内存恒定，与文件大小无关（45 MB 源 → 4.5 GB 包，内存不增长） |
-| 双档 | Plus≈500%、Max≈10000%，±5% 抖动 |
+**比例 = 最终 ZIP 大小 ÷ 原始文件大小 × 100%**
 
-## 编译
+`500%` 即压成约五倍大，`10000%` 即约一百倍大。数字越大，反向压缩效果越明显。
 
-依赖：C++17、zlib。
+## 🚀 怎么用
+
+构建（CMake）：
 
 ```sh
-g++ -O2 -std=c++17 -o plusmax plusmax.cpp -lz
+cmake --preset native-release
+cmake --build build/native-release --parallel 4
+ctest --test-dir build/native-release --output-on-failure
+./build/native-release/plusmax --help
 ```
 
-Android（JNI，包名 `com.evihcra.plusmax`）：
+生成与还原：
 
 ```sh
-$NDK/aarch64-linux-android24-clang++ -O3 -std=c++17 -shared -fPIC \
-  -DANDROID -static-libstdc++ -o libplusmax.so plusmax.cpp -lz
-```
+# 档位可用 plus / max / 数字
+./build/native-release/plusmax 源文件 输出.zip plus   # ≈ 500%
+./build/native-release/plusmax 源文件 输出.zip max    # ≈ 10000%
+./build/native-release/plusmax 源文件 输出.zip 50     # 自定义目标倍率
 
-## 使用
-
-```sh
-# 生成：5=Plus(~500%)，100=Max(~10000%)
-./plusmax 源文件 输出.zip 5
-./plusmax 源文件 输出.zip 100
-
-# 解压：任何标准工具
+# 任意标准工具解压
 unzip -t 输出.zip
 unzip 输出.zip -d out/
 
-# 可选：程序自带还原（raw inflate，ZIP64 兼容）
-./plusmax -r 输出.zip 还原出的文件
+# 程序自带还原（raw inflate，兼容 ZIP64）
+./build/native-release/plusmax -r 输出.zip 还原出的文件
 ```
 
-## 验证
+## 🧪 验证
 
-详见 [`test.sh`](test.sh)：普通解压逐字节一致、中文文件名、三工具交叉验证、倍率浮动；`test-zip64.sh` 负责 4 GiB 大包的 ZIP64 结构验证。
+- `test.sh`：基础七项（编译 / Plus+Max 生成 / unzip 逐字节一致 / Python zipfile 交叉 / 自带还原 / 中文名 UTF-8 / 倍率区间）。
+- `test-zip64.sh`：45 MiB → 4.4 GiB 大包，检查 ZIP64 结构并还原比对。
+- `tests/smoke.py`：由 ctest 调用的基础冒烟测试。
+
+实测数据（192 KiB 源）：Plus 约 505%，Max 约 10453%，unzip / Python zipfile / 自带还原三方逐字节一致。ZIP64 大包 45 MiB → 4.4 GiB（约 9889%），21 秒完成。
+
+## 🧭 目录结构
+
+与上游 Evihcra 同构，仅保留核心与 CLI：
+
+```
+include/plusmax/   core.hpp / cli.hpp  —— 公共接口
+src/core/          archive.cpp         —— DEFLATE 膨胀与 ZIP 读写核心
+src/cli/           main.cpp / entry.cpp—— 命令行
+src/android/       jni.cpp             —— Android JNI 桥
+cmake/             版本与构建信息模板
+tests/             smoke.py            —— ctest 冒烟测试
+test.sh / test-zip64.sh                 —— 独立验证脚本
+```
+
+## 🙏 致谢
+
+核心思路完全来自 [Henglie/Evihcra](https://github.com/Henglie/Evihcra)，尤其感谢把"用编码本身的低效性来膨胀、而不是填充无效数据"这条路讲清楚。
+
+## 📄 许可
+
+遵循上游许可 Apache-2.0，详见 [LICENSE](LICENSE)；衍生关系见 [NOTICE](NOTICE)。

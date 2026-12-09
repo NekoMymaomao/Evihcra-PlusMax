@@ -1,35 +1,17 @@
-// plusmax.cpp —— 单文件自包含的 DEFLATE 膨胀参考实现（Plus≈500% / Max≈10000%）
-//
-// 思路来自 github.com/Henglie/Evihcra：膨胀来自【极其低效但完全符合 RFC1951 的
-// DEFLATE 编码】，不填充无效数据；产物是标准 ZIP，任何解压软件都能直接还原原文件。
-//
-//   - 每个 Huffman 块用最宽动态表头：256 个字面量 15-bit、块结束符 15-bit，
-//     286 个字面量/长度码长 + 30 个距离码长 + 19 个 code-length code 全按最宽写出；
-//   - 每个源字节用一个 15-bit 字面量码；
-//   - 由目标体积反解块数 k = round((target_bits - D*15) / overhead)；
-//   - 目标体积叠加 ±5% 抖动，倍率大致满足但不精确。
-//
-// 合规性：
-//   - 文件名 general purpose flag 置 bit 11（UTF-8），中文文件名不乱码；
-//   - 超过 4 GiB 自动写 ZIP64（本地头 / 中央目录 extra + ZIP64 EOCD + 定位器）；
-//   - 流式写盘、内存恒定，文件大小与内存无关。
-
-#include <cstdint>
+// Evihcra Plus/Max —— 核心实现：低效但符合 RFC1951 的标准 DEFLATE 膨胀。
+// 思路来自 github.com/Henglie/Evihcra，本仓库为其下游 Plus/Max 精简衍生版。
+#include "plusmax/core.hpp"
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
 #include <ctime>
-#include <vector>
 #include <cmath>
 #include <algorithm>
+#include <vector>
 #include <string>
-#include "zlib.h"
+#include <zlib.h>
 
-#ifdef ANDROID
-#include <jni.h>
-#endif
-
-struct Result { uint64_t original=0, archive=0; double ratio=0; int ok=1; };
+namespace plusmax {
 
 static uint32_t rnd(uint64_t& s){
     s ^= s>>12; s ^= s<<25; s ^= s>>27;
@@ -153,18 +135,18 @@ static int fseek64(FILE* f,int64_t off,int whence){
 }
 
 // ---------- 生成标准 ZIP ----------
-static Result generate(const char* srcPath,const char* outPath,uint32_t times){
+Result generate(const std::string &srcPath, const std::string &outPath, std::uint32_t times){
     Result res;
     if(times<2) times=5;
     if(times>60000) times=60000;
-    FILE* f=fopen(srcPath,"rb"); if(!f) return res;
+    FILE* f=fopen(srcPath.c_str(),"rb"); if(!f) return res;
     if(fseek64(f,0,SEEK_END)!=0){fclose(f);return res;}
     int64_t sz=ftell64(f);
     if(sz<=0){fclose(f);return res;}
     uint64_t D=(uint64_t)sz;
     rewind(f);
 
-    std::string name=baseName(srcPath);
+    std::string name=baseName(srcPath.c_str());
     uint16_t L=(uint16_t)std::min<size_t>(name.size(),0xFFFF);
 
     uint64_t gseed=(uint64_t)time(nullptr)*1000003ULL ^ (uint64_t)clock() ^ (uint64_t)(uintptr_t)name.data();
@@ -185,7 +167,7 @@ static Result generate(const char* srcPath,const char* outPath,uint32_t times){
     while((n=fread(buf.data(),1,buf.size(),f))>0) crc=(uint32_t)crc32(crc,buf.data(),(uInt)n);
     rewind(f);
 
-    FILE* out=fopen(outPath,"wb"); if(!out){fclose(f);return res;}
+    FILE* out=fopen(outPath.c_str(),"wb"); if(!out){fclose(f);return res;}
 
     // 预估是否需要 ZIP64（留 2% 余量 + 表头开销）
     uint64_t est=(uint64_t)((double)target*1.02)+65536+4096;
@@ -313,8 +295,8 @@ static const uint8_t* findExtra(const uint8_t* ex,uint32_t len,uint16_t id,uint3
 }
 
 // ---------- 标准解压（raw inflate），支持 ZIP64 ----------
-static int restore(const char* pkgPath,const char* outPath){
-    FILE* f=fopen(pkgPath,"rb"); if(!f) return -1;
+int restore(const std::string &pkgPath, const std::string &outPath){
+    FILE* f=fopen(pkgPath.c_str(),"rb"); if(!f) return -1;
     if(fseek64(f,0,SEEK_END)!=0){fclose(f);return -2;}
     int64_t fsz=ftell64(f); int64_t e=-1;
     for(int64_t p=fsz-22;p>=0 && p>fsz-66000;--p){
@@ -368,7 +350,7 @@ static int restore(const char* pkgPath,const char* outPath){
     uint16_t lnl=get16(lh+26), lel=get16(lh+28);
     fseek64(f,lnl+lel,SEEK_CUR);
 
-    FILE* out=fopen(outPath,"wb"); if(!out){fclose(f);return -17;}
+    FILE* out=fopen(outPath.c_str(),"wb"); if(!out){fclose(f);return -17;}
     std::vector<uint8_t> comp(1<<20), plain(1<<20);
     z_stream zs; memset(&zs,0,sizeof(zs));
     if(inflateInit2(&zs,-15)!=Z_OK){fclose(f);fclose(out);return -18;}
@@ -393,39 +375,4 @@ static int restore(const char* pkgPath,const char* outPath){
     return 0;
 }
 
-#ifdef ANDROID
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_evihcra_plusmax_MainActivity_generate(JNIEnv* env,jobject thiz,jstring jsrc,jstring jout,jint times){
-    (void)thiz;
-    const char* src=env->GetStringUTFChars(jsrc,nullptr);
-    const char* out=env->GetStringUTFChars(jout,nullptr);
-    Result r=generate(src,out,(uint32_t)times);
-    env->ReleaseStringUTFChars(jsrc,src); env->ReleaseStringUTFChars(jout,out);
-    char b[160]; snprintf(b,sizeof(b),"%.3f,%llu,%llu,%d",r.ratio,(unsigned long long)r.archive,(unsigned long long)r.original,r.ok);
-    return env->NewStringUTF(b);
-}
-extern "C" JNIEXPORT jstring JNICALL
-Java_com_evihcra_plusmax_MainActivity_restore(JNIEnv* env,jobject thiz,jstring jpkg,jstring jout){
-    (void)thiz;
-    const char* pkg=env->GetStringUTFChars(jpkg,nullptr);
-    const char* out=env->GetStringUTFChars(jout,nullptr);
-    int r=restore(pkg,out);
-    env->ReleaseStringUTFChars(jpkg,pkg); env->ReleaseStringUTFChars(jout,out);
-    char b[32]; snprintf(b,sizeof(b),"%d",r);
-    return env->NewStringUTF(b);
-}
-#else
-int main(int argc,char** argv){
-    if(argc>=4 && strcmp(argv[1],"-r")==0){
-        int r=restore(argv[2],argv[3]);
-        printf("restore: %s\n", r==0?"OK":"FAILED");
-        return r;
-    }
-    if(argc<4){ printf("usage: %s <src> <out.zip> <times: 5=500%%,100=10000%%>\n",argv[0]); return 1; }
-    uint32_t times=(uint32_t)strtoul(argv[3],nullptr,10);
-    Result r=generate(argv[1],argv[2],times);
-    printf("original=%llu archive=%llu ratio=%.4f (%.1f%%) ok=%d\n",
-           (unsigned long long)r.original,(unsigned long long)r.archive,r.ratio,r.ratio*100,r.ok);
-    return r.ok;
-}
-#endif
+} // namespace plusmax

@@ -3,9 +3,14 @@
 set -eu
 cd "$(dirname "$0")"
 
-echo "[1/7] 编译"
-g++ -O2 -std=c++17 -o plusmax plusmax.cpp -lz
+echo "[1/7] 编译（分层源码）"
+mkdir -p build/generated/plusmax
+printf '#pragma once\n#define PLUSMAX_VERSION "0.1.0-test"\n' > build/generated/plusmax/version.hpp
+g++ -O2 -std=c++17 -Wall -Wextra -Iinclude -Ibuild/generated \
+    -o build/plusmax \
+    src/core/archive.cpp src/cli/main.cpp src/cli/entry.cpp -lz
 
+BIN=build/plusmax
 TMP=build/test
 mkdir -p "$TMP"
 
@@ -24,8 +29,8 @@ open(sys.argv[2],'wb').write(gen(b'plusmax-cn'))
 PY
 
 echo "[3/7] 生成 Plus(5) / Max(100)"
-P=$(./plusmax "$TMP/src.bin" "$TMP/plus.zip" 5)
-M=$(./plusmax "$TMP/src.bin" "$TMP/max.zip" 100)
+P=$("$BIN" "$TMP/src.bin" "$TMP/plus.zip" plus)
+M=$("$BIN" "$TMP/src.bin" "$TMP/max.zip" max)
 echo "  Plus: $P"
 echo "  Max : $M"
 
@@ -45,11 +50,11 @@ print("  Python zipfile: CRC + 内容一致 OK")
 PY
 
 echo "[6/7] 程序自带还原 -r 逐字节一致"
-./plusmax -r "$TMP/plus.zip" "$TMP/restored.bin"
+"$BIN" -r "$TMP/plus.zip" "$TMP/restored.bin"
 cmp "$TMP/src.bin" "$TMP/restored.bin" && echo "  自还原: 逐字节一致 OK"
 
 echo "[7/7] 中文文件名 UTF-8 flag + 倍率区间"
-./plusmax "$TMP/测试_中文.bin" "$TMP/cn.zip" 5 >/dev/null
+"$BIN" "$TMP/测试_中文.bin" "$TMP/cn.zip" 5 >/dev/null
 python3 - "$TMP/cn.zip" "$TMP/src.bin" "$TMP/plus.zip" "$TMP/max.zip" <<'PY'
 import sys, os, struct, zipfile
 cn = zipfile.ZipFile(sys.argv[1])
