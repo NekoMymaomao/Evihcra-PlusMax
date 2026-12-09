@@ -1,0 +1,41 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build zlib1g-dev
+      - name: Configure / Build
+        run: |
+          cmake --preset native-release
+          cmake --build build/native-release --parallel 4
+      - name: Test
+        run: ctest --test-dir build/native-release --output-on-failure
+      - name: Package
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          mkdir -p dist/plusmax-${VERSION}-linux-x86_64
+          cp build/native-release/plusmax dist/plusmax-${VERSION}-linux-x86_64/plusmax
+          cp README.md README_EN.md LICENSE NOTICE CHANGELOG.md dist/plusmax-${VERSION}-linux-x86_64/
+          tar -czf plusmax-${VERSION}-linux-x86_64.tar.gz -C dist plusmax-${VERSION}-linux-x86_64
+          sha256sum plusmax-${VERSION}-linux-x86_64.tar.gz > SHA256SUMS.txt
+          ls -lh plusmax-${VERSION}-linux-x86_64.tar.gz SHA256SUMS.txt
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          gh release create "$VERSION" \
+            plusmax-${VERSION}-linux-x86_64.tar.gz SHA256SUMS.txt \
+            --title "Evihcra Plus/Max $VERSION" \
+            --notes "Plus≈500% / Max≈10000% 标准 ZIP 膨胀工具。由 GitHub Actions 从干净源码构建，含 SHA256SUMS.txt。核心思路来自 Henglie/Evihcra。"
