@@ -4,9 +4,18 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号（如 v0.1.0；留空则用当前 ref）'
+        required: false
+        default: 'v0.1.0'
 
 permissions:
   contents: write
+
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
 
 jobs:
   publish:
@@ -23,7 +32,6 @@ jobs:
         run: ctest --test-dir build/native-release --output-on-failure
       - name: Package
         run: |
-          VERSION="${GITHUB_REF_NAME}"
           mkdir -p dist/plusmax-${VERSION}-linux-x86_64
           cp build/native-release/plusmax dist/plusmax-${VERSION}-linux-x86_64/plusmax
           cp README.md README_EN.md LICENSE NOTICE CHANGELOG.md dist/plusmax-${VERSION}-linux-x86_64/
@@ -34,8 +42,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="${GITHUB_REF_NAME}"
           gh release create "$VERSION" \
             plusmax-${VERSION}-linux-x86_64.tar.gz SHA256SUMS.txt \
             --title "Evihcra Plus/Max $VERSION" \
-            --notes "Plus≈500% / Max≈10000% 标准 ZIP 膨胀工具。由 GitHub Actions 从干净源码构建，含 SHA256SUMS.txt。核心思路来自 Henglie/Evihcra。"
+            --notes "Plus≈500% / Max≈10000% 标准 ZIP 膨胀工具。由 GitHub Actions 从干净源码构建，含 SHA256SUMS.txt。核心思路来自 Henglie/Evihcra。" \
+            || gh release upload "$VERSION" plusmax-${VERSION}-linux-x86_64.tar.gz SHA256SUMS.txt --clobber
