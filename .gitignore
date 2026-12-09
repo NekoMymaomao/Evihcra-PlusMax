@@ -10,8 +10,8 @@ generated/
 *.exe
 *.dll
 *.dylib
-plusmax
-plusmax-cli
+/plusmax
+/plusmax-cli
 
 # 测试与临时数据
 *.zip
